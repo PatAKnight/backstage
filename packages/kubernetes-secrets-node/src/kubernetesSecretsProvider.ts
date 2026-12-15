@@ -28,36 +28,57 @@ import {
   type SecretProvider,
   type SecretProviderResolveRequest,
 } from '@internal/secrets-node';
-import { readKubernetesMountConfig } from './mountConfig';
+import { LazyKubernetesClient } from './kubernetesClient';
+import {
+  readKubernetesMountConfig,
+  type KubernetesMountConfig,
+} from './mountConfig';
 import { parseKubernetesSecretReference } from './reference';
+import { readApiSecret } from './readApiSecret';
 import { readMountedSecret } from './readMountedSecret';
 
 const PROVIDER_ID = 'kubernetes';
 
-class KubernetesSecretProvider implements SecretProvider {
+type KubernetesSecretsContext =
+  | { mode: 'mount'; mount: KubernetesMountConfig }
+  | { mode: 'api'; clients: LazyKubernetesClient };
+
+class KubernetesMountSecretProvider implements SecretProvider {
   readonly id = PROVIDER_ID;
 
-  static fromConfig(config: RootConfigService): KubernetesSecretProvider {
-    const { root, namespace } = readKubernetesMountConfig(config);
-    return new KubernetesSecretProvider(root, namespace);
-  }
-
-  private constructor(
-    private readonly root: string,
-    private readonly namespace: string,
-  ) {}
+  constructor(private readonly mount: KubernetesMountConfig) {}
 
   async resolve({
     reference,
   }: SecretProviderResolveRequest): Promise<ResolvedSecret> {
     const parsed = parseKubernetesSecretReference(reference);
-    if (parsed.namespace !== this.namespace) {
+    if (parsed.namespace !== this.mount.namespace) {
       throw new InputError(
-        `Mount mode only reads Secrets in namespace '${this.namespace}'`,
+        `Mount mode only reads Secrets in namespace '${this.mount.namespace}'`,
       );
     }
     const value = await readMountedSecret({
-      root: this.root,
+      root: this.mount.root,
+      namespace: parsed.namespace,
+      name: parsed.name,
+      key: parsed.key,
+    });
+    return { value };
+  }
+}
+
+class KubernetesApiSecretProvider implements SecretProvider {
+  readonly id = PROVIDER_ID;
+
+  constructor(private readonly clients: LazyKubernetesClient) {}
+
+  async resolve({
+    reference,
+  }: SecretProviderResolveRequest): Promise<ResolvedSecret> {
+    const parsed = parseKubernetesSecretReference(reference);
+    const client = await this.clients.get();
+    const value = await readApiSecret({
+      client,
       namespace: parsed.namespace,
       name: parsed.name,
       key: parsed.key,
@@ -69,21 +90,42 @@ class KubernetesSecretProvider implements SecretProvider {
 /**
  * Service factory for the Kubernetes Secret provider.
  *
- * The provider id is `kubernetes`. Each resolve reads `<root>/<name>/<key>`
- * from a directory mount and returns `{ value }` with no expiry and no lease.
- * The package default export is this factory. Plugin-scoped factories are lazy
- * unless initialization is `always`. The mount block is required for this
- * release, so a backend that registers the provider without that config fails
- * at startup.
+ * The provider id is `kubernetes`. A mount block reads `<root>/<name>/<key>`
+ * from a directory. No mount block reads the same reference through the
+ * Kubernetes API. Either way the handle is `{ value }`, with no expiry and
+ * no lease. The client is created on the first API resolve and shared by
+ * every plugin. Plugin-scoped factories are lazy unless initialization is
+ * `always`, which is what makes an incomplete mount block fail startup.
  */
 export const kubernetesSecretsProvider = createServiceFactory({
   service: secretProviderServiceRef,
   initialization: 'always',
   deps: { config: coreServices.rootConfig },
-  factory({ config }) {
-    return KubernetesSecretProvider.fromConfig(config);
+  createRootContext({ config }): KubernetesSecretsContext {
+    return kubernetesSecretsContext(config);
+  },
+  factory(_deps, context) {
+    if (context.mode === 'mount') {
+      return new KubernetesMountSecretProvider(context.mount);
+    }
+    return new KubernetesApiSecretProvider(context.clients);
   },
 });
+
+/**
+ * Selects mount mode or API mode from backend config.
+ * An incomplete mount block throws here so startup fails.
+ */
+function kubernetesSecretsContext(
+  config: RootConfigService,
+  clients: LazyKubernetesClient = new LazyKubernetesClient(),
+): KubernetesSecretsContext {
+  const mount = readKubernetesMountConfig(config);
+  if (mount) {
+    return { mode: 'mount', mount };
+  }
+  return { mode: 'api', clients };
+}
 
 // Typed as BackendFeature so the published API does not name the private
 // secrets contract. The value is still the service factory.
@@ -91,8 +133,9 @@ export const kubernetesSecretsProvider = createServiceFactory({
  * Kubernetes Secret provider.
  *
  * Register with `backend.add(import('@backstage/kubernetes-secrets-node'))`.
- * The provider id is `kubernetes`. Each resolve reads one key from a mounted
- * Secret and returns that text, with no expiry and no lease.
+ * The provider id is `kubernetes`. Each resolve reads one key from a Secret,
+ * either from a directory mount or through the Kubernetes API, and returns
+ * that text with no expiry and no lease.
  *
  * @public
  */

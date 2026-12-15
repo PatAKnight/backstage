@@ -253,7 +253,7 @@ describe('kubernetes secrets provider', () => {
     expectNoSentinel(error);
   });
 
-  it('fails startup when mount configuration is missing or invalid', async () => {
+  it('starts when the mount block is absent and fails startup when it is incomplete', async () => {
     await expect(
       startTestBackend({
         features: [
@@ -262,7 +262,7 @@ describe('kubernetes secrets provider', () => {
           idlePlugin('unused'),
         ],
       }),
-    ).rejects.toThrow(/secrets\.providers\.kubernetes\.mount/);
+    ).resolves.toBeDefined();
 
     await expect(loadProvider('relative/secrets')).rejects.toThrow(
       /must be an absolute path/,

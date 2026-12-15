@@ -27,20 +27,20 @@ export interface KubernetesMountConfig {
 const MOUNT_PATH = 'secrets.providers.kubernetes.mount';
 
 /**
- * Reads mount mode settings. The schema leaves the block optional so a later
- * API mode can treat "no mount block" as the other read path. This provider
- * still requires the block, and fails startup when it is absent or invalid.
+ * Reads mount mode settings.
+ *
+ * A missing block selects API mode, so this returns undefined. A present
+ * block is mount mode. An incomplete block fails startup, because treating
+ * it as API mode would hide a typo in the mount config.
  */
 export function readKubernetesMountConfig(
   config: RootConfigService,
-): KubernetesMountConfig {
+): KubernetesMountConfig | undefined {
   const mount = config
     .getOptionalConfig('secrets.providers.kubernetes')
     ?.getOptionalConfig('mount');
   if (!mount) {
-    throw new Error(
-      `Missing required config at '${MOUNT_PATH}'. Set ${MOUNT_PATH}.root to the absolute directory that contains one subdirectory per Secret, and ${MOUNT_PATH}.namespace to the pod namespace.`,
-    );
+    return undefined;
   }
 
   const root = mount.getOptionalString('root');

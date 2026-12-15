@@ -15,7 +15,10 @@
  */
 
 /**
- * Kubernetes Secret provider that reads a mounted key on each resolve.
+ * Kubernetes Secret provider that reads one key on each resolve.
+ *
+ * With a mount configured, the key is read from a directory in the pod.
+ * With no mount configured, the key is read through the Kubernetes API.
  *
  * @packageDocumentation
  */

@@ -3448,6 +3448,7 @@ __metadata:
     "@backstage/cli": "workspace:^"
     "@backstage/errors": "workspace:^"
     "@backstage/types": "workspace:^"
+    "@kubernetes/client-node": "npm:1.4.0"
   languageName: unknown
   linkType: soft
 

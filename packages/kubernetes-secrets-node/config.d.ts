@@ -40,7 +40,8 @@ export interface Config {
          * that subdirectory. The mount has to be a directory. A subPath mount
          * is not updated when the Secret changes.
          *
-         * The provider fails to start when this block is missing.
+         * Omit this block to read Secrets through the Kubernetes API instead.
+         * A present block that is missing `root` or `namespace` fails startup.
          *
          * @visibility backend
          */
