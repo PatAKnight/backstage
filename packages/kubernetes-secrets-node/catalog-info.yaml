@@ -1,0 +1,10 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: backstage-kubernetes-secrets-node
+  title: '@backstage/kubernetes-secrets-node'
+  description: Kubernetes Secret provider for the Backstage secrets service
+spec:
+  lifecycle: experimental
+  type: backstage-node-library
+  owner: framework-maintainers
